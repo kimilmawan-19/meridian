@@ -84,7 +84,18 @@ async function fetchFreshPoolDetail(poolAddress, timeframe = config.screening.ti
   return (data?.data || [])[0] ?? null;
 }
 
-async function validateDeployPoolThresholds(args) {
+// When the LLM omits `volatility`, use the fresh pool value read by the safety check. Without it the
+// auto-SL block (it reads args.volatility) was skipped, so no tier stop was injected or capped, and the
+// tracked position and its lessons.json record had no volatility (33 of 1,436 closes, 2026-10-01..12-07).
+// A volatility the LLM did send is left as is.
+export function fillMissingVolatility(args, volatility, timeframe) {
+  if (args.volatility != null) return false;
+  args.volatility = volatility;
+  log("executor", `volatility argument missing: using pool ${timeframe} volatility ${volatility}`);
+  return true;
+}
+
+export async function validateDeployPoolThresholds(args) {
   let detail;
   try {
     detail = await fetchFreshPoolDetail(args.pool_address);
@@ -151,6 +162,7 @@ async function validateDeployPoolThresholds(args) {
       reason: `Pool ${volatilityTimeframe} volatility ${volatility ?? "unknown"} is unusable. Refusing deploy.`,
     };
   }
+  fillMissingVolatility(args, volatility, volatilityTimeframe);
 
   // Strategy must match volatility band. Curve concentrates SOL near the active bin where
   // price spends most of its time — best fee capture and lowest bag-holding risk at every
